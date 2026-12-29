@@ -11,7 +11,7 @@ export default async function ClaimsPage() {
   const { data: profile } = await supabase.from("profiles").select("role").eq("id", user.id).maybeSingle();
   if (!profile) redirect("/");
   let q = supabase.from("expense_claims")
-    .select("id,claim_number,employee_id,project_id,expense_date,purpose,total_amount,status,submitted_at,profiles!expense_claims_employee_id_fkey(full_name),projects(name,site_name),expense_attachments(storage_path,original_filename),expense_items(id,description,amount,vendor_name,is_verified,verified_at,expense_categories(name))")
+    .select("id,claim_number,employee_id,project_id,expense_date,purpose,total_amount,status,submitted_at,profiles!expense_claims_employee_id_fkey(full_name),projects(name,site_name),expense_attachments(storage_path,original_filename),expense_items(id,description,amount,vendor_name,is_verified,verified_at,is_rejected,rejected_at,rejection_remarks,expense_categories(name))")
     .order("submitted_at", { ascending: false }).limit(200);
   if (profile.role === "employee") q = q.eq("employee_id", user.id);
 
