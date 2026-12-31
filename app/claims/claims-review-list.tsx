@@ -1,5 +1,5 @@
 "use client";
-import { useState } from "react";
+import { useMemo, useState } from "react";
 import { useRouter } from "next/navigation";
 import { createClient } from "@/lib/supabase/client";
 
@@ -10,6 +10,18 @@ export default function ClaimsReviewList({claims,role}:{claims:Claim[];role:stri
   const router=useRouter();
   const [busy,setBusy]=useState<string|null>(null);
   const [message,setMessage]=useState("");
+  const [selectedMonth,setSelectedMonth]=useState(()=>{const d=new Date();return d.getFullYear()+"-"+String(d.getMonth()+1).padStart(2,"0");});
+  const monthlyClaims=useMemo(()=>claims.filter(c=>c.expense_date?.slice(0,7)===selectedMonth),[claims,selectedMonth]);
+  const monthlyTotal=monthlyClaims.reduce((sum,c)=>sum+Number(c.total_amount||0),0);
+  function downloadMonthlyPdf(){
+    const label=new Date(selectedMonth+"-01T00:00:00").toLocaleDateString("en-IN",{month:"long",year:"numeric"});
+    const esc=(v:unknown)=>String(v??"").replace(/[&<>\"]/g,ch=>({"&":"&amp;","<":"&lt;",">":"&gt;","\"":"&quot;"}[ch]||ch));
+    const rows=monthlyClaims.flatMap(c=>(c.expense_items||[]).map(item=>"<tr><td>"+esc(new Date(c.expense_date+"T00:00:00").toLocaleDateString("en-IN"))+"</td><td>"+esc(c.profiles?.full_name||"Staff")+"</td><td>"+esc(c.projects?.name||"")+"</td><td>"+esc(item.description)+"</td><td>"+esc(item.vendor_name||"—")+"</td><td class=\"num\">Rs. "+Number(item.amount||0).toLocaleString("en-IN",{maximumFractionDigits:2})+"</td></tr>")).join("");
+    const win=window.open("","_blank","width=1100,height=800");
+    if(!win){setMessage("Please allow pop-ups to generate the monthly PDF.");return;}
+    win.document.write("<!doctype html><html><head><title>Staff Expense Entries</title><style>body{font:12px Arial;padding:24px}table{width:100%;border-collapse:collapse}th,td{border:1px solid #ddd;padding:8px;text-align:left}.num{text-align:right}@page{size:A4 landscape;margin:12mm}</style></head><body><h1>CRESCENT CONTRACTORS</h1><h3>Staff Expense Entries · "+esc(label)+"</h3><p>Monthly Total: Rs. "+monthlyTotal.toLocaleString("en-IN",{maximumFractionDigits:2})+"</p><table><thead><tr><th>Date</th><th>Staff</th><th>Site / Project</th><th>Description</th><th>Vendor</th><th>Amount</th></tr></thead><tbody>"+(rows||"<tr><td colspan=\"6\">No entries</td></tr>")+"</tbody></table><script>window.onload=()=>window.print();</script></body></html>");
+    win.document.close();
+  }
   async function pmDecision(claim:Claim,decision:"approved"|"rejected") {
     const remarks=window.prompt(decision==="approved"?"Optional approval remarks":"Please enter remarks (required for rejection)");
     if(remarks===null || (decision==="rejected"&&!remarks.trim())) return;
@@ -48,7 +60,7 @@ export default function ClaimsReviewList({claims,role}:{claims:Claim[];role:stri
     catch(e){setMessage(e instanceof Error?e.message:"Unable to reject expense line.");}
     finally{setBusy(null);}
   }
-  if(!claims.length) return <div className="empty-card"><b>No claims found</b><p>New submitted expenses will appear here.</p></div>;
+  if(!claims.length && role!=="employee") return <div className="empty-card"><b>No claims found</b><p>New submitted expenses will appear here.</p></div>;
   if(role==="accounts") return <div className="claims-register">
     <div className="register-summary"><b>{claims.reduce((n,c)=>n+(c.expense_items?.length||0),0)} expense lines</b><span>{claims.length} claims · Accounts expense verification register</span></div>
     <div className="table-card table-scroll"><table className="claims-table"><thead><tr><th>Claim / Date</th><th>Employee</th><th>Site / Project</th><th>Expense item</th><th>Vendor</th><th>Amount</th><th>Proof</th><th>Verification</th></tr></thead><tbody>
@@ -73,5 +85,6 @@ export default function ClaimsReviewList({claims,role}:{claims:Claim[];role:stri
       </tbody></table></div>{message&&<p className="bulk-approval-message">{message}</p>}
     </div>;
   }
+  if(role==="employee") return <div className="claims-register"><div className="register-summary"><b>Monthly expense entries</b><span>{monthlyClaims.length} submissions · Total {money(monthlyTotal)}</span></div><div className="monthly-expense-toolbar"><label htmlFor="expense-month-filter">Select month</label><input id="expense-month-filter" type="month" value={selectedMonth} onChange={e=>setSelectedMonth(e.target.value)} /><button type="button" className="bulk-approve-button" onClick={downloadMonthlyPdf}>Download Monthly PDF</button></div>{monthlyClaims.length===0?<div className="empty-card"><b>No expense entries for this month</b><p>Choose another month to view your expenses.</p></div>:<div className="table-card table-scroll"><table className="claims-table"><thead><tr><th>Date</th><th>Site / Project</th><th>Expense description</th><th>Purpose</th><th>Amount</th><th>Status</th></tr></thead><tbody>{monthlyClaims.flatMap(c=>(c.expense_items||[]).map(item=><tr key={item.id}><td>{new Date(c.expense_date+"T00:00:00").toLocaleDateString("en-IN")}</td><td>{c.projects?.name||"Project"}</td><td><b>{item.description}</b></td><td>{c.purpose}</td><td className="amount">{money(Number(item.amount))}</td><td>{c.status.replaceAll("_"," ")}</td></tr>))}</tbody></table></div>}</div>;
   return <div className="claims-list">{claims.map(c=><article className="claim-card" key={c.id}><div className="claim-top"><div><span className="claim-number">EX-{String(c.claim_number).padStart(5,"0")}</span><h3>{c.purpose}</h3><p>{c.profiles?.full_name||"Employee"} · {c.projects?.name||"Project"} · {new Date(c.expense_date+"T00:00:00").toLocaleDateString("en-IN")}</p></div><strong>{money(Number(c.total_amount))}</strong></div></article>)}</div>;
 }
